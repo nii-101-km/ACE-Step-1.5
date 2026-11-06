@@ -50,33 +50,28 @@ def build_soft_repaint_mask(
     if crossfade_frames <= 0:
         return soft_mask
 
-    B, T = repaint_mask.shape
-    for b in range(B):
-        row = repaint_mask[b]
-        if row.all() or not row.any():
-            continue
-
-        indices = torch.nonzero(row, as_tuple=False).squeeze(-1)
-        if indices.numel() == 0:
-            continue
-        left = indices[0].item()
-        right = indices[-1].item() + 1
-
-        fade_start = max(left - crossfade_frames, 0)
-        ramp_len = left - fade_start
-        if ramp_len > 0:
-            ramp = torch.linspace(
-                0.0, 1.0, ramp_len + 2, device=soft_mask.device,
-            )[1:-1]
-            soft_mask[b, fade_start:left] = ramp
-
-        fade_end = min(right + crossfade_frames, T)
-        ramp_len = fade_end - right
-        if ramp_len > 0:
-            ramp = torch.linspace(
-                1.0, 0.0, ramp_len + 2, device=soft_mask.device,
-            )[1:-1]
-            soft_mask[b, right:fade_end] = ramp
+    batch_size, total_frames = repaint_mask.shape
+    for batch_index in range(batch_size):
+        row = repaint_mask[batch_index]
+        padded = torch.cat((row.new_zeros(1), row, row.new_zeros(1)))
+        transitions = padded[1:].to(torch.int8) - padded[:-1].to(torch.int8)
+        starts = torch.nonzero(transitions == 1, as_tuple=True)[0].tolist()
+        ends = torch.nonzero(transitions == -1, as_tuple=True)[0].tolist()
+        for left, right in zip(starts, ends):
+            fade_start = max(left - crossfade_frames, 0)
+            ramp_len = left - fade_start
+            if ramp_len:
+                ramp = torch.linspace(0.0, 1.0, ramp_len + 2, device=row.device)[1:-1]
+                soft_mask[batch_index, fade_start:left] = torch.maximum(
+                    soft_mask[batch_index, fade_start:left], ramp,
+                )
+            fade_end = min(right + crossfade_frames, total_frames)
+            ramp_len = fade_end - right
+            if ramp_len:
+                ramp = torch.linspace(1.0, 0.0, ramp_len + 2, device=row.device)[1:-1]
+                soft_mask[batch_index, right:fade_end] = torch.maximum(
+                    soft_mask[batch_index, right:fade_end], ramp,
+                )
 
     return soft_mask
 

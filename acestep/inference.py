@@ -171,6 +171,7 @@ class GenerationParams:
 
     repainting_start: float = 0.0
     repainting_end: float = -1
+    repainting_regions: Optional[List[Tuple[float, float]]] = None
     chunk_mask_mode: str = "auto"  # "explicit" = 0/1 mask from repaint range; "auto" = all 2.0 (model decides)
     repaint_latent_crossfade_frames: int = 10  # latent-level boundary blend width (25Hz frames, 10≈0.4s)
     repaint_wav_crossfade_sec: float = 0.0  # waveform-level splice crossfade (seconds, 0=hard cut)
@@ -868,6 +869,7 @@ def generate_music(
             "audio_code_string": audio_code_string_to_use,
             "repainting_start": params.repainting_start,
             "repainting_end": params.repainting_end,
+            "repainting_regions": params.repainting_regions,
             "chunk_mask_mode": params.chunk_mask_mode,
             "repaint_latent_crossfade_frames": params.repaint_latent_crossfade_frames,
             "repaint_wav_crossfade_sec": params.repaint_wav_crossfade_sec,

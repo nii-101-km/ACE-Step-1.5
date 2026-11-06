@@ -88,6 +88,26 @@ class TestBuildSoftRepaintMask(unittest.TestCase):
         for i in range(len(right_ramp) - 1):
             self.assertGreater(right_ramp[i].item(), right_ramp[i + 1].item())
 
+    def test_multiple_regions_have_separate_boundary_fades(self):
+        """Each region fades while distant preserved audio stays untouched."""
+        mask = torch.zeros(1, 30, dtype=torch.bool)
+        mask[0, 4:7] = True
+        mask[0, 20:23] = True
+        soft = build_soft_repaint_mask(mask, crossfade_frames=2)
+        self.assertTrue((soft[mask] == 1).all())
+        self.assertGreater(soft[0, 7].item(), 0)
+        self.assertGreater(soft[0, 19].item(), 0)
+        self.assertEqual(soft[0, 13].item(), 0)
+
+    def test_overlapping_fades_keep_regions_intact(self):
+        """Overlapping ramps cannot reduce either repaint region."""
+        mask = torch.zeros(1, 15, dtype=torch.bool)
+        mask[0, 3:5] = True
+        mask[0, 7:9] = True
+        soft = build_soft_repaint_mask(mask, crossfade_frames=5)
+        self.assertTrue((soft[mask] == 1).all())
+        self.assertTrue((soft >= 0).all() and (soft <= 1).all())
+
     def test_all_true_mask_returns_ones(self):
         mask = torch.ones(2, 50, dtype=torch.bool)
         soft = build_soft_repaint_mask(mask, crossfade_frames=10)

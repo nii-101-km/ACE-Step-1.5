@@ -135,16 +135,15 @@ def build_repainting_controls() -> dict[str, Any]:
         create_help_button("generation_repaint")
         repainting_header_html = gr.HTML(f"<h5>{t('generation.repainting_controls')}</h5>")
         with gr.Row():
-            repainting_start = gr.Number(
+            repainting_start = gr.Textbox(
                 label=t("generation.repainting_start"),
-                value=0.0,
-                step=0.1,
+                value="0",
+                placeholder="10, 16, 40",
             )
-            repainting_end = gr.Number(
+            repainting_end = gr.Textbox(
                 label=t("generation.repainting_end"),
-                value=-1,
-                minimum=-1,
-                step=0.1,
+                value="-1",
+                placeholder="12, 20, 41",
             )
         with gr.Row():
             repaint_mode = gr.Dropdown(

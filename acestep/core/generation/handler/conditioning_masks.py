@@ -41,27 +41,33 @@ class ConditioningMaskMixin:
         chunk_masks = []
         spans = []
         is_covers = []
-        repainting_ranges: Dict[int, Tuple[int, int]] = {}
+        repainting_ranges: Dict[int, List[Tuple[int, int]]] = {}
 
         for i in range(batch_size):
             has_code_hint = audio_code_hints[i] is not None
             if repainting_start is not None and repainting_end is not None:
-                start_sec = repainting_start[i] if repainting_start[i] is not None else 0.0
-                end_sec = repainting_end[i]
-                if end_sec is not None and end_sec > start_sec:
+                starts = repainting_start[i]
+                ends = repainting_end[i]
+                starts = starts if isinstance(starts, list) else [starts]
+                ends = ends if isinstance(ends, list) else [ends]
+                ranges = []
+                for start_sec, end_sec in zip(starts, ends):
+                    start_sec = start_sec if start_sec is not None else 0.0
+                    if end_sec is None or end_sec <= start_sec:
+                        continue
                     left_padding_sec = max(0, -start_sec)
-                    adjusted_start_sec = start_sec + left_padding_sec
-                    adjusted_end_sec = end_sec + left_padding_sec
-                    start_latent = int(adjusted_start_sec * self.sample_rate // 1920)
-                    end_latent = int(adjusted_end_sec * self.sample_rate // 1920)
+                    start_latent = int((start_sec + left_padding_sec) * self.sample_rate // 1920)
+                    end_latent = int((end_sec + left_padding_sec) * self.sample_rate // 1920)
                     start_latent = max(0, min(start_latent, max_latent_length - 1))
                     end_latent = max(start_latent + 1, min(end_latent, max_latent_length))
-
+                    ranges.append((start_latent, end_latent))
+                if ranges:
                     mask = torch.zeros(max_latent_length, dtype=torch.bool, device=self.device)
-                    mask[start_latent:end_latent] = True
+                    for start_latent, end_latent in ranges:
+                        mask[start_latent:end_latent] = True
                     chunk_masks.append(mask)
-                    spans.append(("repainting", start_latent, end_latent))
-                    repainting_ranges[i] = (start_latent, end_latent)
+                    spans.append(("repainting", min(r[0] for r in ranges), max(r[1] for r in ranges)))
+                    repainting_ranges[i] = ranges
                     is_covers.append(False)
                     continue
 
@@ -84,10 +90,10 @@ class ConditioningMaskMixin:
             if has_target_audio:
                 if i in repainting_ranges:
                     src_latent = target_latents[i].clone()
-                    start_latent, end_latent = repainting_ranges[i]
                     is_lego = (task_type == "lego")
                     if not is_lego:
-                        src_latent[start_latent:end_latent] = silence_latent_tiled[start_latent:end_latent]
+                        for start_latent, end_latent in repainting_ranges[i]:
+                            src_latent[start_latent:end_latent] = silence_latent_tiled[start_latent:end_latent]
                     src_latents_list.append(src_latent)
                 else:
                     src_latents_list.append(target_latents[i].clone())
@@ -100,8 +106,9 @@ class ConditioningMaskMixin:
             repaint_mask = torch.ones(
                 batch_size, max_latent_length, dtype=torch.bool, device=self.device,
             )
-            for i, (start_latent, end_latent) in repainting_ranges.items():
+            for i, ranges in repainting_ranges.items():
                 repaint_mask[i] = False
-                repaint_mask[i, start_latent:end_latent] = True
+                for start_latent, end_latent in ranges:
+                    repaint_mask[i, start_latent:end_latent] = True
 
         return chunk_masks_tensor, spans, is_covers_tensor, src_latents, repaint_mask

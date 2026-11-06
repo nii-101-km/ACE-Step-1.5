@@ -92,18 +92,19 @@ def apply_repaint_waveform_splice(
     result = pred_trimmed.clone()
 
     for b in range(B):
-        start_sample = int(repainting_starts[b] * sample_rate)
-        end_sample = int(repainting_ends[b] * sample_rate)
-        start_sample = max(0, min(start_sample, min_samples))
-        end_sample = max(start_sample, min(end_sample, min_samples))
-
-        if start_sample == 0 and end_sample >= min_samples:
-            continue
-
-        mask = _build_waveform_crossfade_mask(
-            min_samples, start_sample, end_sample, crossfade_samples,
-            device=pred_trimmed.device,
-        )
+        starts = repainting_starts[b]
+        ends = repainting_ends[b]
+        starts = starts if isinstance(starts, list) else [starts]
+        ends = ends if isinstance(ends, list) else [ends]
+        mask = torch.zeros(min_samples, device=pred_trimmed.device)
+        for start, end in zip(starts, ends):
+            start_sample = max(0, min(int(start * sample_rate), min_samples))
+            end_sample = max(start_sample, min(int(end * sample_rate), min_samples))
+            region_mask = _build_waveform_crossfade_mask(
+                min_samples, start_sample, end_sample, crossfade_samples,
+                device=pred_trimmed.device,
+            )
+            mask = torch.maximum(mask, region_mask)
         m = mask.unsqueeze(0).expand_as(result[b])
         result[b] = m * pred_trimmed[b] + (1.0 - m) * src_trimmed[b]
 
