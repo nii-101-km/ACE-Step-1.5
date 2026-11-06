@@ -11,6 +11,8 @@ except ImportError:
 import torch
 from loguru import logger
 
+from acestep.component_devices import cuda_device_context, is_same_device
+
 # Cached libc handle for mallopt/malloc_trim calls (Linux only).
 _LIBC = None
 _MALLOPT_APPLIED = False
@@ -62,7 +64,8 @@ class InitServiceMemoryBasicMixin:
         """Clear accelerator memory cache (CUDA, XPU, or MPS)."""
         device_type = self._device_type()
         if device_type == "cuda" and torch.cuda.is_available():
-            torch.cuda.empty_cache()
+            with cuda_device_context(self.device):
+                torch.cuda.empty_cache()
         elif device_type == "xpu" and hasattr(torch, "xpu") and torch.xpu.is_available():
             torch.xpu.empty_cache()
         elif device_type == "mps" and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
@@ -72,7 +75,8 @@ class InitServiceMemoryBasicMixin:
         """Synchronize accelerator operations (CUDA, XPU, or MPS)."""
         device_type = self._device_type()
         if device_type == "cuda" and torch.cuda.is_available():
-            torch.cuda.synchronize()
+            with cuda_device_context(self.device):
+                torch.cuda.synchronize()
         elif device_type == "xpu" and hasattr(torch, "xpu") and torch.xpu.is_available():
             torch.xpu.synchronize()
         elif device_type == "mps" and hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
@@ -82,14 +86,16 @@ class InitServiceMemoryBasicMixin:
         """Get current accelerator memory usage in bytes, or 0 for unsupported backends."""
         device_type = self._device_type()
         if device_type == "cuda" and torch.cuda.is_available():
-            return torch.cuda.memory_allocated()
+            with cuda_device_context(self.device):
+                return torch.cuda.memory_allocated()
         return 0
 
     def _max_memory_allocated(self):
         """Get peak accelerator memory usage in bytes, or 0 for unsupported backends."""
         device_type = self._device_type()
         if device_type == "cuda" and torch.cuda.is_available():
-            return torch.cuda.max_memory_allocated()
+            with cuda_device_context(self.device):
+                return torch.cuda.max_memory_allocated()
         return 0
 
     def _is_on_target_device(self, tensor, target_device):
@@ -109,7 +115,9 @@ class InitServiceMemoryBasicMixin:
                     target_device,
                 )
                 return False
-        return tensor.device.type == target_type
+        if tensor.device.type != target_type:
+            return False
+        return is_same_device(tensor.device, target_device)
 
     @staticmethod
     def _get_affine_quantized_tensor_class():

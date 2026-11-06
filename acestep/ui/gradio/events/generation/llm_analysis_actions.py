@@ -5,6 +5,7 @@ entry points used by the Gradio generation UI.
 """
 
 import gradio as gr
+from loguru import logger
 
 from acestep.inference import understand_music
 from acestep.ui.gradio.i18n import t
@@ -62,9 +63,12 @@ def analyze_src_audio(
         )
 
     if not llm_handler.llm_initialized:
+        status = t("messages.lm_not_initialized")
+        logger.warning("[analyze_src_audio] Audio codes ready, but 5Hz LM is not initialized")
+        gr.Warning(status)
         return (
             codes_string,
-            t("messages.codes_ready_no_lm"),
+            status,
             "",
             "",
             None,

@@ -6,6 +6,8 @@ from typing import List, Optional
 import torch
 from loguru import logger
 
+from acestep.component_devices import component_device, cuda_device_index
+
 
 class InitServiceCatalogMixin:
     """Checkpoint discovery and backend capability helpers."""
@@ -47,7 +49,8 @@ class InitServiceCatalogMixin:
 
     def is_flash_attention_available(self, device: Optional[str] = None) -> bool:
         """Check whether flash attention can be used on the target device."""
-        target_device = str(device or self.device or "auto").split(":", 1)[0]
+        selected_device = component_device("generation", device or self.device or "auto")
+        target_device = str(selected_device).split(":", 1)[0]
         if target_device == "auto":
             if not torch.cuda.is_available():
                 return False
@@ -56,7 +59,7 @@ class InitServiceCatalogMixin:
                 return False
 
         try:
-            major, _ = torch.cuda.get_device_capability()
+            major, _ = torch.cuda.get_device_capability(cuda_device_index(selected_device))
             if major < 8:
                 logger.info(
                     f"[is_flash_attention_available] GPU compute capability {major}.x < 8.0 "

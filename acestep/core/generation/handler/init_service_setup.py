@@ -6,6 +6,7 @@ import torch
 from loguru import logger
 
 from acestep import gpu_config
+from acestep.component_devices import component_device
 
 
 class InitServiceSetupMixin:
@@ -13,7 +14,7 @@ class InitServiceSetupMixin:
 
     def _resolve_initialize_device(self, requested_device: str) -> str:
         """Resolve a concrete runtime device, applying backend fallback rules."""
-        device = requested_device
+        device = component_device("generation", requested_device)
         if device == "auto":
             if gpu_config.is_cuda_available():
                 return "cuda"

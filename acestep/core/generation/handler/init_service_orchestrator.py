@@ -9,6 +9,7 @@ import torch
 from loguru import logger
 
 from acestep import gpu_config
+from acestep.component_devices import cuda_device_index
 
 _ROCM_DTYPE_MAP = {
     "float32": torch.float32,
@@ -82,14 +83,14 @@ class InitServiceOrchestratorMixin:
                 quantization=quantization,
             )
             self.compiled = normalized_compile
-            if resolved_device == "cuda" and gpu_config.is_rocm_available():
+            if resolved_device.split(":")[0] == "cuda" and gpu_config.is_rocm_available():
                 self.dtype = _resolve_rocm_dtype()
                 logger.info(
                     f"[initialize_service] ROCm/HIP device detected: using dtype={self.dtype} "
                     "(set ACESTEP_ROCM_DTYPE=bfloat16 or float16 to override)"
                 )
-            elif resolved_device == "cuda":
-                if gpu_config.cuda_supports_bfloat16():
+            elif resolved_device.split(":")[0] == "cuda":
+                if gpu_config.cuda_supports_bfloat16(cuda_device_index(resolved_device)):
                     self.dtype = torch.bfloat16
                 else:
                     self.dtype = torch.float16
