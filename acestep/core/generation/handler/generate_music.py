@@ -7,7 +7,7 @@ This module provides the public ``generate_music`` entry point extracted from
 import gc
 import os
 import traceback
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import torch
 from loguru import logger
@@ -248,6 +248,7 @@ class GenerateMusicMixin:
         flow_edit_n_max: float = 1.0,
         flow_edit_n_avg: int = 1,
         progress=None,
+        repainting_regions: Optional[List[Tuple[float, float]]] = None,
     ) -> Dict[str, Any]:
         """Generate audio from text/reference inputs and return response payload.
 
@@ -396,6 +397,12 @@ class GenerateMusicMixin:
                 repainting_end=repainting_end,
                 chunk_mask_mode=chunk_mask_mode,
             )
+            if task_type == "repaint" and repainting_regions:
+                offset = max(0.0, -repainting_start)
+                starts = [start + offset for start, _ in repainting_regions]
+                ends = [end + offset for _, end in repainting_regions]
+                service_inputs["repainting_start_batch"] = [starts] * actual_batch_size
+                service_inputs["repainting_end_batch"] = [ends] * actual_batch_size
             if torch.cuda.is_available():
                 gc.collect()
                 torch.cuda.empty_cache()

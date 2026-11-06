@@ -1586,27 +1586,11 @@ def _repaint_step_injection(xt, clean_src, mask, t_next, noise):
 
 def _repaint_boundary_blend(x_gen, clean_src, mask, cf_frames):
     """Blend generated latents with source at repaint boundaries."""
-    soft = mask.float().clone()
-    if cf_frames <= 0:
-        m = soft.unsqueeze(-1).expand_as(x_gen)
-        return m * x_gen + (1.0 - m) * clean_src
-    B, T = mask.shape
-    for b in range(B):
-        row = mask[b]
-        if row.all() or not row.any():
-            continue
-        idx = torch.nonzero(row, as_tuple=False).squeeze(-1)
-        if idx.numel() == 0:
-            continue
-        left, right = idx[0].item(), idx[-1].item() + 1
-        fs = max(left - cf_frames, 0)
-        if left - fs > 0:
-            soft[b, fs:left] = torch.linspace(0, 1, left - fs + 2, device=soft.device)[1:-1]
-        fe = min(right + cf_frames, T)
-        if fe - right > 0:
-            soft[b, right:fe] = torch.linspace(1, 0, fe - right + 2, device=soft.device)[1:-1]
-    m = soft.unsqueeze(-1).expand_as(x_gen)
-    return m * x_gen + (1.0 - m) * clean_src
+    from acestep.core.generation.handler.repaint_step_injection import (
+        apply_repaint_boundary_blend,
+    )
+
+    return apply_repaint_boundary_blend(x_gen, clean_src, mask, cf_frames)
 
 
 class AceStepConditionGenerationModel(AceStepPreTrainedModel):

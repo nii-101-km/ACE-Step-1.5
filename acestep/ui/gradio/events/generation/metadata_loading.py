@@ -108,6 +108,10 @@ def load_metadata(file_obj, llm_handler=None):
             think = False
         repainting_start = metadata.get('repainting_start', 0.0)
         repainting_end = metadata.get('repainting_end', -1)
+        repainting_regions = metadata.get('repainting_regions')
+        if repainting_regions:
+            repainting_start = ', '.join(str(region[0]) for region in repainting_regions)
+            repainting_end = ', '.join(str(region[1]) for region in repainting_regions)
         track_name = metadata.get('track_name')
         complete_track_classes = metadata.get('complete_track_classes', [])
         shift = metadata.get('shift', 3.0)

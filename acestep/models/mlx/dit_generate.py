@@ -146,21 +146,20 @@ def _mlx_repaint_boundary_blend(x_gen, clean_src, mask_np, cf_frames):
     if cf_frames <= 0:
         m = mx.expand_dims(mx.array(soft), axis=-1)
         return m * x_gen + (1.0 - m) * clean_src
-    B, T = mask_np.shape
-    for b in range(B):
-        row = mask_np[b]
-        if row.all() or not row.any():
-            continue
-        idx = np.nonzero(row)[0]
-        if len(idx) == 0:
-            continue
-        left, right = int(idx[0]), int(idx[-1]) + 1
-        fs = max(left - cf_frames, 0)
-        if left - fs > 0:
-            soft[b, fs:left] = np.linspace(0, 1, left - fs + 2)[1:-1]
-        fe = min(right + cf_frames, T)
-        if fe - right > 0:
-            soft[b, right:fe] = np.linspace(1, 0, fe - right + 2)[1:-1]
+    batch_size, total_frames = mask_np.shape
+    for b in range(batch_size):
+        changes = np.diff(np.pad(mask_np[b].astype(np.int8), (1, 1)))
+        starts = np.flatnonzero(changes == 1)
+        ends = np.flatnonzero(changes == -1)
+        for left, right in zip(starts, ends):
+            fade_start = max(left - cf_frames, 0)
+            if left > fade_start:
+                ramp = np.linspace(0, 1, left - fade_start + 2)[1:-1]
+                soft[b, fade_start:left] = np.maximum(soft[b, fade_start:left], ramp)
+            fade_end = min(right + cf_frames, total_frames)
+            if fade_end > right:
+                ramp = np.linspace(1, 0, fade_end - right + 2)[1:-1]
+                soft[b, right:fade_end] = np.maximum(soft[b, right:fade_end], ramp)
     m = mx.expand_dims(mx.array(soft), axis=-1)
     return m * x_gen + (1.0 - m) * clean_src
 

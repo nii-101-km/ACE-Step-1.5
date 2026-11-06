@@ -84,6 +84,21 @@ def generate_with_progress(
     Yields:
         Tuple of Gradio component updates for the 52-output generate event.
     """
+    from acestep.core.generation.handler.repaint_regions import parse_repaint_regions
+
+    if task_type in ("repaint", "lego"):
+        try:
+            regions = parse_repaint_regions(repainting_start, repainting_end)
+        except ValueError as exc:
+            raise gr.Error(str(exc)) from exc
+        if len(regions) > 1 and task_type != "repaint":
+            raise gr.Error("Multiple ranges are supported only for repaint.")
+        repainting_start = min(start for start, _ in regions)
+        repainting_end = max(end for _, end in regions)
+        repainting_regions = regions if len(regions) > 1 else None
+    else:
+        repainting_start, repainting_end, repainting_regions = 0.0, -1.0, None
+
     # GPU memory validation
     gpu_config = get_global_gpu_config()
     lm_initialized = llm_handler.llm_initialized if llm_handler else False
@@ -167,6 +182,7 @@ def generate_with_progress(
         timesteps=parsed_timesteps,
         repainting_start=repainting_start,
         repainting_end=repainting_end,
+        repainting_regions=repainting_regions,
         chunk_mask_mode=resolve_chunk_mask_mode(task_type),
         audio_cover_strength=audio_cover_strength,
         cover_noise_strength=cover_noise_strength,

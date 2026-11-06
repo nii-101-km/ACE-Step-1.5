@@ -212,6 +212,19 @@ class GenerateMusicMixinTests(unittest.TestCase):
         self.assertEqual(out["error"], "boom")
         self.assertIn("Error: boom", out["status_message"])
 
+    def test_multiple_repaint_regions_reach_service(self):
+        """Each requested range reaches the same generation batch item."""
+        host = _Host()
+        out = host.generate_music(
+            captions="cap", task_type="repaint", repainting_start=1.0,
+            repainting_end=6.0, repainting_regions=[(1.0, 2.0), (5.0, 6.0)],
+            repaint_mode="aggressive",
+        )
+        self.assertTrue(out["success"])
+        service = host.calls["_run_generate_music_service_with_progress"]["service_inputs"]
+        self.assertEqual(service["repainting_start_batch"], [[1.0, 5.0]])
+        self.assertEqual(service["repainting_end_batch"], [[2.0, 6.0]])
+
     def test_repaint_forwards_cached_source_latents_to_service(self):
         """Generated-source repaint should only override the source-latent input."""
         host = _Host()
