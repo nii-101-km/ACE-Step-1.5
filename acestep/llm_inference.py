@@ -22,7 +22,11 @@ from transformers.generation.logits_process import (
     LogitsProcessorList,
     RepetitionPenaltyLogitsProcessor,
 )
+from acestep.component_devices import (
+    component_device, cuda_device_context, cuda_device_index, is_same_device,
+)
 from acestep.llm_backend_compat import get_vllm_preflight_warning
+from acestep.llm_checkpoint_validation import validate_lm_checkpoint_files
 from acestep.constrained_logits_processor import MetadataConstrainedLogitsProcessor
 from acestep.constants import DEFAULT_LM_INSTRUCTION, DEFAULT_LM_UNDERSTAND_INSTRUCTION, DEFAULT_LM_INSPIRED_INSTRUCTION, DEFAULT_LM_REWRITE_INSTRUCTION, DURATION_MIN, DURATION_MAX
 from acestep.gpu_config import get_lm_gpu_memory_ratio, get_gpu_memory_gb, get_lm_model_size, get_global_gpu_config
@@ -111,8 +115,9 @@ class LLMHandler:
                 active_device = "mps"
 
         if active_device == "cuda" and torch.cuda.is_available():
-            torch.cuda.synchronize()
-            torch.cuda.empty_cache()
+            with cuda_device_context(str(getattr(self, "device", "cpu"))):
+                torch.cuda.synchronize()
+                torch.cuda.empty_cache()
         elif active_device == "xpu" and hasattr(torch, "xpu") and torch.xpu.is_available():
             torch.xpu.synchronize()
             torch.xpu.empty_cache()
@@ -148,8 +153,9 @@ class LLMHandler:
             try:
                 gc.collect()
                 if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-                    torch.cuda.synchronize()
+                    with cuda_device_context(self.device):
+                        torch.cuda.empty_cache()
+                        torch.cuda.synchronize()
                 elif hasattr(torch, "mps") and torch.backends.mps.is_available():
                     if hasattr(torch.mps, "synchronize"):
                         torch.mps.synchronize()
@@ -206,7 +212,7 @@ class LLMHandler:
             Tuple of (gpu_memory_utilization_ratio, low_gpu_memory_mode)
         """
         try:
-            device = torch.device("cuda:0")
+            device = torch.device(self.device if str(self.device).startswith("cuda") else "cuda:0")
             total_gpu_mem_bytes = torch.cuda.get_device_properties(device).total_memory
             total_gpu = total_gpu_mem_bytes / 1024**3
 
@@ -214,7 +220,9 @@ class LLMHandler:
 
             # Use adaptive GPU memory ratio based on model size
             if model_path:
-                ratio, target_memory_gb = get_lm_gpu_memory_ratio(model_path, total_gpu)
+                # The adaptive helper queries current-device free/allocated VRAM.
+                with cuda_device_context(self.device):
+                    ratio, target_memory_gb = get_lm_gpu_memory_ratio(model_path, total_gpu)
                 logger.info(f"Adaptive LM memory allocation: model={model_path}, target={target_memory_gb}GB, ratio={ratio:.3f}, total_gpu={total_gpu:.1f}GB")
 
                 # Enable low memory mode for small GPUs
@@ -516,10 +524,12 @@ class LLMHandler:
         Initialize 5Hz LM model
 
         Args:
-            checkpoint_dir: Checkpoint directory path
+            checkpoint_dir: Checkpoint directory path. ACESTEP_CHECKPOINTS_DIR
+                overrides this value when set, matching generation initialization.
             lm_model_path: LM model path (relative to checkpoint_dir)
             backend: Backend type ("vllm" or "pt")
-            device: Device type ("auto", "cuda", "mps", "xpu", or "cpu")
+            device: Device ("auto", "cuda", "cuda:N", "mps", "xpu", or "cpu").
+                ACESTEP_LM_DEVICE overrides this value when set.
             offload_to_cpu: Whether to offload to CPU
             dtype: Data type (if None, auto-detect based on device)
 
@@ -532,9 +542,15 @@ class LLMHandler:
                 lm_model_path = "acestep-5Hz-lm-1.7B"
                 logger.info(f"[initialize] lm_model_path is None, using default: {lm_model_path}")
 
+            device = component_device("lm", device)
+            if os.environ.get("ACESTEP_CHECKPOINTS_DIR"):
+                from acestep.model_downloader import get_checkpoints_dir
+
+                checkpoint_dir = str(get_checkpoints_dir())
             full_lm_model_path = os.path.join(checkpoint_dir, lm_model_path)
             if not os.path.exists(full_lm_model_path):
                 return f"❌ 5Hz LM model not found at {full_lm_model_path}", False
+            validate_lm_checkpoint_files(full_lm_model_path)
             if self.llm_backend == "vllm" and self.llm is not None:
                 self.unload()
             if device == "auto":
@@ -546,7 +562,7 @@ class LLMHandler:
                     device = "xpu"
                 else:
                     device = "cpu"
-            elif device == "cuda" and not torch.cuda.is_available():
+            elif str(device).split(":")[0] == "cuda" and not torch.cuda.is_available():
                 if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
                     logger.warning("[initialize] CUDA requested but unavailable. Falling back to MPS.")
                     device = "mps"
@@ -586,7 +602,7 @@ class LLMHandler:
             # produce NaN/inf when naively converted to float16 (different exponent range).
             # The DiT and VAE use float16 on MPS where it actually helps throughput.
             if dtype is None:
-                if device in ["cuda", "xpu"]:
+                if str(device).split(":")[0] in ["cuda", "xpu"]:
                     self.dtype = torch.bfloat16
                 else:
                     self.dtype = torch.float32
@@ -610,10 +626,11 @@ class LLMHandler:
             }
 
             # Proactive CUDA cleanup before LM load to reduce fragmentation on mode/model switch
-            if device == "cuda" and torch.cuda.is_available():
+            if str(device).split(":")[0] == "cuda" and torch.cuda.is_available():
                 gc.collect()
-                torch.cuda.empty_cache()
-                torch.cuda.synchronize()
+                with cuda_device_context(device):
+                    torch.cuda.empty_cache()
+                    torch.cuda.synchronize()
 
             logger.info("loading 5Hz LM tokenizer... it may take 80~90s")
             start_time = time.time()
@@ -650,9 +667,9 @@ class LLMHandler:
             #   RuntimeError: Offset increment outside graph capture encountered unexpectedly
             is_rocm = hasattr(torch.version, 'hip') and torch.version.hip is not None
             is_jetson = False
-            if device == "cuda" and torch.cuda.is_available():
+            if str(device).split(":")[0] == "cuda" and torch.cuda.is_available():
                 try:
-                    dev_name = torch.cuda.get_device_name(0).lower()
+                    dev_name = torch.cuda.get_device_name(cuda_device_index(device)).lower()
                     is_jetson = any(k in dev_name for k in ("orin", "xavier", "tegra"))
                     if is_jetson:
                         logger.info(f"Jetson GPU detected ({dev_name}): disabling CUDA graph capture for nano-vllm")
@@ -711,7 +728,7 @@ class LLMHandler:
                     status_msg = f"✅ 5Hz LM initialized (PyTorch fallback, MLX not available)\nModel: {full_lm_model_path}\nBackend: PyTorch"
                     return status_msg, True
 
-            if backend == "vllm" and device != "cuda":
+            if backend == "vllm" and str(device).split(":")[0] != "cuda":
                 logger.info(
                     f"[initialize] vllm backend requires CUDA, using PyTorch backend for device={device}."
                 )
@@ -729,19 +746,20 @@ class LLMHandler:
             # Initialize based on user-selected backend
             if backend == "vllm":
                 _warn_if_prerelease_python()
-                total_gb = get_gpu_memory_gb() if device == "cuda" else 0.0
+                total_gb = (torch.cuda.get_device_properties(device).total_memory / (1024**3)
+                            if cuda_device_index(device) is not None else get_gpu_memory_gb())
                 free_gb = 0.0
-                if device == "cuda" and torch.cuda.is_available():
+                if str(device).split(":")[0] == "cuda" and torch.cuda.is_available():
                     try:
                         if hasattr(torch.cuda, "mem_get_info"):
-                            free_bytes, _ = torch.cuda.mem_get_info()
+                            free_bytes, _ = torch.cuda.mem_get_info(cuda_device_index(device))
                             free_gb = free_bytes / (1024**3)
                         else:
-                            total_bytes = torch.cuda.get_device_properties(0).total_memory
-                            free_gb = (total_bytes - torch.cuda.memory_reserved(0)) / (1024**3)
+                            total_bytes = torch.cuda.get_device_properties(cuda_device_index(device)).total_memory
+                            free_gb = (total_bytes - torch.cuda.memory_reserved(cuda_device_index(device))) / (1024**3)
                     except Exception:
                         free_gb = 0.0
-                if device == "cuda" and free_gb < VRAM_SAFE_FREE_GB:
+                if str(device).split(":")[0] == "cuda" and free_gb < VRAM_SAFE_FREE_GB:
                     logger.warning(
                         f"vLLM disabled due to insufficient free VRAM (total={total_gb:.2f}GB, free={free_gb:.2f}GB, need>={VRAM_SAFE_FREE_GB}GB free) — falling back to PyTorch backend"
                     )
@@ -810,11 +828,22 @@ class LLMHandler:
             return "❌ nano-vllm is not installed. Please install it using 'cd acestep/third_parts/nano-vllm && pip install .'"
 
         try:
-            current_device = torch.cuda.current_device()
+            current_device = cuda_device_index(self.device)
+            if current_device is not None:
+                from nanovllm.config import Config as NanoConfig
+
+                if "device_index" not in NanoConfig.__dataclass_fields__:
+                    raise RuntimeError(
+                        "Installed nano-vllm lacks GPU selection; run "
+                        "'uv sync --reinstall-package nano-vllm'."
+                    )
+            if current_device is None:
+                current_device = torch.cuda.current_device()
             device_name = torch.cuda.get_device_name(current_device)
 
             gc.collect()
-            torch.cuda.empty_cache()
+            with cuda_device_context(self.device):
+                torch.cuda.empty_cache()
             self._cleanup_torch_distributed_state()
 
             # Use adaptive GPU memory utilization based on model size
@@ -852,14 +881,17 @@ class LLMHandler:
 
             try:
                 start_time = time.time()
-                self.llm = LLM(
-                    model=model_path,
-                    enforce_eager=enforce_eager,
-                    tensor_parallel_size=1,
-                    max_model_len=self.max_model_len,
-                    gpu_memory_utilization=gpu_memory_utilization,
-                    tokenizer=self.llm_tokenizer,
-                )
+                with cuda_device_context(self.device):
+                    self.llm = LLM(
+                        model=model_path,
+                        enforce_eager=enforce_eager,
+                        tensor_parallel_size=1,
+                        max_model_len=self.max_model_len,
+                        gpu_memory_utilization=gpu_memory_utilization,
+                        tokenizer=self.llm_tokenizer,
+                        **({"device_index": current_device}
+                           if cuda_device_index(self.device) is not None else {}),
+                    )
                 logger.info(f"5Hz LM initialized successfully in {time.time() - start_time:.2f} seconds")
                 self.llm_initialized = True
                 self.llm_backend = "vllm"
@@ -4128,11 +4160,10 @@ class LLMHandler:
         # to the target device, skip the inner load/offload to avoid
         # redundant CPU↔GPU transfers during batch processing.
         try:
-            current_device = next(model.parameters()).device.type
+            current_device = next(model.parameters()).device
         except StopIteration:
             current_device = None
-        target_device = str(self.device).split(":")[0]
-        if current_device == target_device:
+        if current_device is not None and is_same_device(current_device, self.device):
             yield
             return
 
@@ -4155,7 +4186,8 @@ class LLMHandler:
             # Clear accelerator cache after offloading
             gc.collect()
             if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+                with cuda_device_context(self.device):
+                    torch.cuda.empty_cache()
             elif hasattr(torch, 'xpu') and torch.xpu.is_available():
                 torch.xpu.empty_cache()
             elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available() and hasattr(torch, "mps") and hasattr(torch.mps, "empty_cache"):

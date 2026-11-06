@@ -17,6 +17,8 @@ import yaml
 from loguru import logger
 from typing import Tuple, Optional, Dict, Any, List
 
+from acestep.component_devices import cuda_device_context
+
 
 def pmi_score(log_prob_conditional: float, log_prob_unconditional: float) -> float:
     """
@@ -190,8 +192,9 @@ def _temporary_unload_interactive_lm_for_scoring(llm_handler):
                 logger.warning("[scoring] vLLM distributed cleanup failed: {}", exc)
             gc.collect()
             if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-                torch.cuda.synchronize()
+                with cuda_device_context(getattr(llm_handler, "device", "cuda")):
+                    torch.cuda.empty_cache()
+                    torch.cuda.synchronize()
         yield
     finally:
         _release_cached_hf_scoring_model(llm_handler)

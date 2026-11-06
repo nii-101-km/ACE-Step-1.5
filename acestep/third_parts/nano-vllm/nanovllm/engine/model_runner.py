@@ -1,3 +1,5 @@
+"""CUDA model worker, inference buffers, and graph execution for nano-vLLM."""
+
 import json
 import os
 import torch
@@ -107,8 +109,10 @@ def find_available_port(start_port: int = 2333, max_attempts: int = 100) -> int:
 
 
 class ModelRunner:
+    """Execute model operations on the GPU assigned to this worker."""
 
     def __init__(self, config: Config, rank: int, event: Event | list[Event]):
+        """Load the configured model and caches on its explicit GPU or worker rank."""
         # Enable capturing scalar outputs to avoid graph breaks from Tensor.item() calls
         torch._dynamo.config.capture_scalar_outputs = True
         
@@ -128,12 +132,13 @@ class ModelRunner:
             backend = "gloo" if sys.platform == "win32" else "nccl"
             dist_utils.initialize_distributed(backend, f"tcp://127.0.0.1:{dist_port}", world_size=self.world_size, rank=rank)
         
-        torch.cuda.set_device(rank)
+        self.device_index = rank if config.device_index is None else config.device_index
+        torch.cuda.set_device(self.device_index)
         default_dtype = torch.get_default_dtype()
         
         # Detect GPU compute capability to determine bfloat16 support
         # Bfloat16 requires Ampere (compute capability >= 8.0) or newer
-        gpu_props = torch.cuda.get_device_properties(rank)
+        gpu_props = torch.cuda.get_device_properties(self.device_index)
         # Use tuple comparison to handle compute capability correctly
         # (e.g., 7.5 < 8.0, 8.0 >= 8.0, 8.6 >= 8.0, etc.)
         supports_bfloat16 = (gpu_props.major, gpu_props.minor) >= (8, 0)
@@ -268,10 +273,12 @@ class ModelRunner:
             event.set()
 
     def call(self, method_name, *args):
+        """Run a worker operation on its GPU, restoring the caller thread device."""
         if self.world_size > 1 and self.rank == 0:
             self.write_shm(method_name, *args)
         method = getattr(self, method_name, None)
-        return method(*args)
+        with torch.cuda.device(self.device_index):
+            return method(*args)
 
     def warmup_model(self):
         _t0 = debug_start("warmup_model", prefix="tensor.vllm")
