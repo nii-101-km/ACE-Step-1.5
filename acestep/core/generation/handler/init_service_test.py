@@ -472,6 +472,7 @@ class InitServiceMixinTests(unittest.TestCase):
             "use_mlx_dit",
             "prefer_source",
             "vae_checkpoint",
+            "high_precision_vae",
         }
         self.assertEqual(set(host.last_init_params.keys()), expected_keys)
         self.assertEqual(host.last_init_params["config_path"], "acestep-v15-turbo")
@@ -1029,6 +1030,21 @@ class RocmDtypeTests(unittest.TestCase):
                                     )
         self.assertTrue(ok)
         self.assertEqual(host.dtype, torch.float16)
+
+    def test_high_precision_vae_is_optional_and_independent_of_dit(self):
+        """FP32 applies to VAE loads and reloads without changing DiT precision."""
+        host = _VaeHost(project_root="K:/fake_root", device="cuda:1")
+        host.dtype = torch.bfloat16
+        host.high_precision_vae = True
+        self.assertEqual(host._get_vae_dtype(), torch.float32)
+        self.assertEqual(host._get_vae_dtype("cuda:1"), torch.float32)
+        self.assertEqual(host._get_vae_dtype("cpu"), torch.float32)
+        self.assertEqual(host.dtype, torch.bfloat16)
+        host.high_precision_vae = False
+        with patch.object(MEMORY_UTILS_MODULE, "is_rocm_available", return_value=False), patch.object(
+            MEMORY_UTILS_MODULE, "cuda_supports_bfloat16", return_value=True
+        ):
+            self.assertEqual(host._get_vae_dtype(), torch.bfloat16)
 
     def test_get_vae_dtype_returns_self_dtype_on_rocm(self):
         """It defers to self.dtype for VAE when ROCm is active."""

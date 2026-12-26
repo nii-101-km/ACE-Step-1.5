@@ -200,6 +200,8 @@ class MemoryUtilsMixin:
         """Get VAE dtype based on target device and GPU tier."""
         target_device = device or self.device
         if _is_cuda_device(target_device):
+            if getattr(self, "high_precision_vae", False):
+                return torch.float32
             if is_rocm_available():
                 # On ROCm, defer to self.dtype which is already set to a safe
                 # value (float32 by default, or ACESTEP_ROCM_DTYPE override).

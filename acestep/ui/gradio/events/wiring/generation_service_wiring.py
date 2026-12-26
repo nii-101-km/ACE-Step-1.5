@@ -110,6 +110,7 @@ def register_generation_service_handlers(
             generation_section["generation_mode"],
             generation_section["batch_size_input"],
             generation_section["vae_checkpoint"],
+            generation_section["high_precision_vae"],
         ],
         outputs=[
             generation_section["init_status"],

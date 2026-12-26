@@ -58,6 +58,7 @@ def init_service_wrapper(
     offload_to_cpu, offload_dit_to_cpu, compile_model, quantization,
     mlx_dit=True, current_mode=None, current_batch_size=None,
     vae_checkpoint=None,
+    high_precision_vae=False,
 ):
     """Wrapper for service initialization.
 
@@ -130,6 +131,7 @@ def init_service_wrapper(
         offload_to_cpu=offload_to_cpu, offload_dit_to_cpu=offload_dit_to_cpu,
         quantization=quant_value, use_mlx_dit=mlx_dit,
         vae_checkpoint=vae_checkpoint,
+        high_precision_vae=high_precision_vae,
     )
 
     if init_llm:

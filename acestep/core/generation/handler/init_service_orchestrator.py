@@ -59,6 +59,7 @@ class InitServiceOrchestratorMixin:
         prefer_source: Optional[str] = None,
         use_mlx_dit: bool = True,
         vae_checkpoint: Optional[str] = None,
+        high_precision_vae: bool = False,
     ) -> Tuple[str, bool]:
         """Initialize model artifacts and runtime backends for generation.
 
@@ -74,6 +75,7 @@ class InitServiceOrchestratorMixin:
 
             resolved_device = self._resolve_initialize_device(device)
             self.device = resolved_device
+            self.high_precision_vae = high_precision_vae
             self.offload_to_cpu = offload_to_cpu
             self.offload_dit_to_cpu = offload_dit_to_cpu
 
@@ -206,8 +208,11 @@ class InitServiceOrchestratorMixin:
                 "use_mlx_dit": use_mlx_dit,
                 "prefer_source": prefer_source,
                 "vae_checkpoint": resolved_vae_variant,
+                "high_precision_vae": high_precision_vae,
             }
 
+            if high_precision_vae and resolved_device.split(":")[0] == "cuda":
+                status_msg += "\nHigh Precision VAE (FP32) enabled"
             return status_msg, True
         except Exception as exc:
             self.model = None

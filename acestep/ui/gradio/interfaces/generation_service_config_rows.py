@@ -112,7 +112,7 @@ def build_model_device_controls(
 
     Returns:
         A component map containing ``config_path``, ``device``, ``vae_checkpoint``,
-        and ``device_value``.
+        ``high_precision_vae``, and ``device_value``.
     """
 
     with gr.Row():
@@ -165,7 +165,13 @@ def build_model_device_controls(
             info=t("service.vae_info"),
             elem_classes=["has-info-container"],
         )
+        high_precision_vae = gr.Checkbox(
+            label=t("service.high_precision_vae_label"),
+            value=bool(service_pre_initialized and params.get("high_precision_vae", False)),
+            info=t("service.high_precision_vae_info"),
+        )
     return {
+        "high_precision_vae": high_precision_vae,
         "config_path": config_path,
         "device": device,
         "vae_checkpoint": vae_checkpoint,
