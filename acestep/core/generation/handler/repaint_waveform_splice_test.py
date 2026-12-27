@@ -105,12 +105,46 @@ class TestApplyRepaintWaveformSplice(unittest.TestCase):
         torch.testing.assert_close(result[..., 4800:], pred[..., 4800:])
 
     def test_length_mismatch_src_longer(self):
+        """Keep both channels of a non-frame-aligned source beyond the decoded audio."""
         pred = torch.ones(1, 2, 4800) * 2.0
-        src = torch.ones(1, 2, 5000) * 5.0
+        src = torch.arange(10000, dtype=torch.float32).reshape(1, 2, 5000)
         result = apply_repaint_waveform_splice(
             pred, src, [0.02], [0.08], sample_rate=48000, crossfade_duration=0.0,
         )
-        self.assertEqual(result.shape[-1], 4800)
+        expected = src.clone()
+        expected[..., 960:3840] = pred[..., 960:3840]
+        self.assertTrue(torch.equal(result, expected))
+
+    def test_final_mask_fades_into_missing_tail(self):
+        """Blend only the last mask and leave the unavailable samples untouched."""
+        pred = torch.ones(1, 2, 20)
+        src = torch.zeros(1, 2, 23)
+        src[..., 20:] = 0.125
+        result = apply_repaint_waveform_splice(
+            pred, src, [[0, 1.5]], [[0.5, 2.3]], sample_rate=10, crossfade_duration=0.4,
+        )
+        self.assertTrue(torch.equal(result[..., :5], pred[..., :5]))
+        torch.testing.assert_close(result[0, 0, 15:20], torch.tensor([1., .75, .5, .25, 0.]))
+        self.assertTrue(torch.equal(result[..., 20:], src[..., 20:]))
+
+    def test_final_mask_without_crossfade(self):
+        """Respect a hard cut and do not synthesize missing audio."""
+        pred = torch.ones(1, 2, 20)
+        src = torch.zeros(1, 2, 23)
+        result = apply_repaint_waveform_splice(
+            pred, src, [0], [2.3], sample_rate=10, crossfade_duration=0,
+        )
+        self.assertTrue(torch.equal(result[..., :20], pred))
+        self.assertTrue(torch.equal(result[..., 20:], src[..., 20:]))
+
+    def test_mask_beyond_decoder_does_not_add_a_left_ramp(self):
+        """Keep the original when no decoded samples overlap the requested mask."""
+        pred = torch.ones(1, 2, 20)
+        src = torch.zeros(1, 2, 23)
+        result = apply_repaint_waveform_splice(
+            pred, src, [2.1], [2.3], sample_rate=10, crossfade_duration=0.4,
+        )
+        self.assertTrue(torch.equal(result, src))
 
     def test_batch_independent_splice(self):
         pred = torch.ones(2, 2, 9600) * 2.0

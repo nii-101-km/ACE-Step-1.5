@@ -71,7 +71,8 @@ def apply_repaint_waveform_splice(
             (default 0.01 = 10 ms).
 
     Returns:
-        Spliced waveform tensor with same shape as ``pred_wavs``.
+        Spliced waveform with the longer input's length. If decoding ends early,
+        remaining samples come from the source, even inside a final mask.
     """
     B = pred_wavs.shape[0]
     min_samples = min(pred_wavs.shape[-1], src_wavs.shape[-1])
@@ -79,7 +80,7 @@ def apply_repaint_waveform_splice(
     if pred_wavs.shape[-1] != src_wavs.shape[-1]:
         logger.debug(
             "[repaint_waveform_splice] Length mismatch: pred_wavs={}, src_wavs={}; "
-            "truncating to {}",
+            "splicing {} shared samples and retaining the longer tail",
             pred_wavs.shape[-1], src_wavs.shape[-1], min_samples,
         )
 
@@ -97,14 +98,23 @@ def apply_repaint_waveform_splice(
         starts = starts if isinstance(starts, list) else [starts]
         ends = ends if isinstance(ends, list) else [ends]
         mask = torch.zeros(min_samples, device=pred_trimmed.device)
+        fade = 0
         for start, end in zip(starts, ends):
             start_sample = max(0, min(int(start * sample_rate), min_samples))
             end_sample = max(start_sample, min(int(end * sample_rate), min_samples))
+            if src_wavs.shape[-1] > min_samples and end_sample == min_samples:
+                if start_sample == min_samples:
+                    continue
+                fade = max(fade, min(crossfade_samples, min_samples - start_sample))
             region_mask = _build_waveform_crossfade_mask(
                 min_samples, start_sample, end_sample, crossfade_samples,
                 device=pred_trimmed.device,
             )
             mask = torch.maximum(mask, region_mask)
+        if fade > 0:
+            # A final mask has no decoded samples left for its usual right ramp.
+            ramp = torch.linspace(1.0, 0.0, fade + 1, device=mask.device)[1:]
+            mask[-fade:] = torch.minimum(mask[-fade:], ramp)
         m = mask.unsqueeze(0).expand_as(result[b])
         result[b] = m * pred_trimmed[b] + (1.0 - m) * src_trimmed[b]
 
@@ -112,5 +122,8 @@ def apply_repaint_waveform_splice(
         result = torch.cat(
             [result, pred_wavs[..., min_samples:]], dim=-1,
         )
+
+    elif src_wavs.shape[-1] > min_samples:
+        result = torch.cat([result, src_wavs[..., min_samples:].to(result)], dim=-1)
 
     return result
