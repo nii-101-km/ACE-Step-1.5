@@ -15,6 +15,7 @@ from acestep.model_downloader import (
     list_available_vae_variants,
 )
 from acestep.ui.gradio.i18n import t, available_languages_info
+from acestep.vae_device import vae_device_choices
 
 
 def build_language_selector(current_language: str) -> dict[str, Any]:
@@ -112,7 +113,7 @@ def build_model_device_controls(
 
     Returns:
         A component map containing ``config_path``, ``device``, ``vae_checkpoint``,
-        ``high_precision_vae``, and ``device_value``.
+        ``high_precision_vae``, ``vae_device``, and ``device_value``.
     """
 
     with gr.Row():
@@ -170,7 +171,16 @@ def build_model_device_controls(
             value=bool(service_pre_initialized and params.get("high_precision_vae", False)),
             info=t("service.high_precision_vae_info"),
         )
+        choices = vae_device_choices()
+        saved = params.get("vae_device") if service_pre_initialized else None
+        vae_device = gr.Dropdown(
+            label=t("service.vae_device_label"),
+            choices=choices,
+            value=saved if saved in dict(choices).values() else "auto",
+            info=t("service.vae_device_info"),
+        )
     return {
+        "vae_device": vae_device,
         "high_precision_vae": high_precision_vae,
         "config_path": config_path,
         "device": device,

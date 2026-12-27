@@ -3,7 +3,22 @@
 import time
 from contextlib import contextmanager
 
+import torch
 from loguru import logger
+
+
+def _offload_vae_weights(model: torch.nn.Module) -> None:
+    """Move cached CUDA weights from legacy weight normalization to CPU."""
+    for layer in model.modules():
+        # Module.to() moves weight_g and weight_v but skips the hook's plain tensor.
+        weight = vars(layer).get("weight")
+        if (
+            isinstance(weight, torch.Tensor)
+            and weight.is_cuda
+            and hasattr(layer, "weight_g")
+            and hasattr(layer, "weight_v")
+        ):
+            layer.weight = weight.detach().cpu()
 
 
 class InitServiceOffloadContextMixin:
@@ -37,12 +52,13 @@ class InitServiceOffloadContextMixin:
             yield
             return
 
+        target = getattr(self, "vae_device", self.device) if model_name == "vae" else self.device
         rss_before = self._get_rss_mb()
-        logger.info(f"[_load_model_context] Loading {model_name} to {self.device} (RSS: {rss_before:.0f} MB)")
+        logger.info(f"[_load_model_context] Loading {model_name} to {target} (RSS: {rss_before:.0f} MB)")
         start_time = time.time()
         if model_name == "vae":
-            vae_dtype = self._get_vae_dtype()
-            self._recursive_to_device(model, self.device, vae_dtype)
+            vae_dtype = self._get_vae_dtype(target)
+            self._recursive_to_device(model, target, vae_dtype)
         else:
             self._recursive_to_device(model, self.device, self.dtype)
 
@@ -56,7 +72,7 @@ class InitServiceOffloadContextMixin:
         self._release_system_memory()
         rss_after = self._get_rss_mb()
         logger.info(
-            f"[_load_model_context] Loaded {model_name} to {self.device} in {load_time:.4f}s "
+            f"[_load_model_context] Loaded {model_name} to {target} in {load_time:.4f}s "
             f"(RSS: {rss_before:.0f} -> {rss_after:.0f} MB, delta: {rss_after - rss_before:+.0f} MB)"
         )
 
@@ -70,6 +86,7 @@ class InitServiceOffloadContextMixin:
             start_time = time.time()
             if model_name == "vae":
                 self._recursive_to_device(model, "cpu", self._get_vae_dtype("cpu"))
+                _offload_vae_weights(model)
             else:
                 self._recursive_to_device(model, "cpu")
 

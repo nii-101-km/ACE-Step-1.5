@@ -137,7 +137,7 @@ class InitServiceSetupMixin:
             self.use_mlx_dit = False
 
         mlx_vae_status = "Disabled"
-        if device in ("mps", "cpu"):
+        if device in ("mps", "cpu") and not getattr(self, "vae_device_explicit", False):
             mlx_vae_ok = self._init_mlx_vae()
             mlx_vae_status = "Active (native MLX)" if mlx_vae_ok else "Unavailable (PyTorch fallback)"
         else:

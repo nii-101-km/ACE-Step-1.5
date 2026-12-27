@@ -1,6 +1,7 @@
 """Unit tests for extracted VAE encode mixins."""
 
 import unittest
+from unittest.mock import patch
 
 import torch
 
@@ -68,6 +69,32 @@ class _Host(VaeEncodeMixin, VaeEncodeChunksMixin):
 
 class VaeEncodeMixinTests(unittest.TestCase):
     """Validate orchestration and chunk path selection for tiled encode."""
+
+    @patch("acestep.core.generation.handler.vae_encode.get_gpu_memory_gb", return_value=16)
+    def test_fp32_cuda_preserves_automatic_windows(self, _memory):
+        """Check 30-second windows on 16 GB GPUs and preserve explicit overrides."""
+        host = _Host()
+        host.device = "cuda:1"
+        audio = torch.zeros(1, 2, 1).expand(1, 2, 48000 * 60)
+        with patch.object(host, "_tiled_encode_offload_cpu") as encode:
+            for enabled, requested, expected in [(True, None, 30), (False, None, 30), (True, 12, 12)]:
+                host.high_precision_vae = enabled
+                host.tiled_encode(audio, chunk_size=requested and requested * 48000)
+                stride, overlap, _, window = encode.call_args.args[3:]
+                self.assertEqual(window, expected * 48000)
+                self.assertEqual(overlap, 2 * 48000)
+                self.assertEqual(stride, (expected - 4) * 48000)
+
+    def test_cpu_vae_with_cuda_main_device(self):
+        """Keep both direct and tiled encoder inputs on the selected CPU."""
+        host = _Host()
+        host.device = "cuda:0"
+        host.vae_device = "cpu"
+        for samples, offload in [(8, True), (32, True), (32, False)]:
+            result = host.tiled_encode(
+                torch.zeros(2, samples), chunk_size=16, overlap=2, offload_latent_to_cpu=offload
+            )
+            self.assertEqual(result.device.type, "cpu")
 
     def test_tiled_encode_uses_mlx_path_when_available(self):
         """MLX path should short-circuit PyTorch path."""

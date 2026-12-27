@@ -91,7 +91,8 @@ class MemoryUtilsMixin:
 
         max_chunk = self.VAE_DECODE_MAX_CHUNK_SIZE
 
-        if self.device == "mps":
+        target = getattr(self, "vae_device", self.device)
+        if target == "mps":
             mem_gb = self._get_effective_mps_memory_gb()
             if mem_gb is not None:
                 if mem_gb >= 48:
@@ -100,9 +101,9 @@ class MemoryUtilsMixin:
                     return min(1024, max_chunk)
             return min(512, max_chunk)
 
-        if _is_cuda_device(self.device):
+        if _is_cuda_device(target):
             try:
-                free_gb = get_effective_free_vram_gb(_cuda_device_index(self.device))
+                free_gb = get_effective_free_vram_gb(_cuda_device_index(target))
             except Exception:
                 free_gb = 0
             logger.debug(f"[_get_auto_decode_chunk_size] Effective free VRAM: {free_gb:.2f} GB")
@@ -120,14 +121,15 @@ class MemoryUtilsMixin:
         override = os.environ.get("ACESTEP_MPS_DECODE_OFFLOAD")
         if override:
             return override.lower() in ("1", "true", "yes")
-        if self.device == "mps":
+        target = getattr(self, "vae_device", self.device)
+        if target == "mps":
             mem_gb = self._get_effective_mps_memory_gb()
             if mem_gb is not None and mem_gb >= 32:
                 return False
             return True
-        if _is_cuda_device(self.device):
+        if _is_cuda_device(target):
             try:
-                free_gb = get_effective_free_vram_gb(_cuda_device_index(self.device))
+                free_gb = get_effective_free_vram_gb(_cuda_device_index(target))
                 logger.debug(f"[_should_offload_wav_to_cpu] Effective free VRAM: {free_gb:.2f} GB")
                 if free_gb >= 24.0:
                     return False
@@ -198,7 +200,7 @@ class MemoryUtilsMixin:
 
     def _get_vae_dtype(self, device: Optional[str] = None) -> torch.dtype:
         """Get VAE dtype based on target device and GPU tier."""
-        target_device = device or self.device
+        target_device = device or getattr(self, "vae_device", self.device)
         if _is_cuda_device(target_device):
             if getattr(self, "high_precision_vae", False):
                 return torch.float32

@@ -13,13 +13,14 @@ class VaeEncodeChunksMixin:
         encoded_latent_list = []
         downsample_factor = None
 
+        target = getattr(self, "vae_device", self.device)
         for i in tqdm(range(num_steps), desc="Encoding audio chunks", disable=self.disable_tqdm):
             core_start = i * stride
             core_end = min(core_start + stride, samples)
             win_start = max(0, core_start - overlap)
             win_end = min(samples, core_end + overlap)
 
-            audio_chunk = audio[:, :, win_start:win_end].to(self.device).to(self.vae.dtype)
+            audio_chunk = audio[:, :, win_start:win_end].to(target, dtype=self.vae.dtype)
             with torch.inference_mode():
                 latent_chunk = self.vae.encode(audio_chunk).latent_dist.sample()
 
@@ -45,7 +46,8 @@ class VaeEncodeChunksMixin:
         first_core_end = min(stride, samples)
         first_win_end = min(samples, first_core_end + overlap)
 
-        first_audio_chunk = audio[:, :, 0:first_win_end].to(self.device).to(self.vae.dtype)
+        target = getattr(self, "vae_device", self.device)
+        first_audio_chunk = audio[:, :, 0:first_win_end].to(target, dtype=self.vae.dtype)
         with torch.inference_mode():
             first_latent_chunk = self.vae.encode(first_audio_chunk).latent_dist.sample()
 
@@ -77,7 +79,7 @@ class VaeEncodeChunksMixin:
             win_start = max(0, core_start - overlap)
             win_end = min(samples, core_end + overlap)
 
-            audio_chunk = audio[:, :, win_start:win_end].to(self.device).to(self.vae.dtype)
+            audio_chunk = audio[:, :, win_start:win_end].to(target, dtype=self.vae.dtype)
             with torch.inference_mode():
                 latent_chunk = self.vae.encode(audio_chunk).latent_dist.sample()
 

@@ -10,6 +10,7 @@ from loguru import logger
 
 from acestep import gpu_config
 from acestep.component_devices import cuda_device_index
+from acestep.vae_device import resolve_vae_device
 
 _ROCM_DTYPE_MAP = {
     "float32": torch.float32,
@@ -60,6 +61,7 @@ class InitServiceOrchestratorMixin:
         use_mlx_dit: bool = True,
         vae_checkpoint: Optional[str] = None,
         high_precision_vae: bool = False,
+        vae_device: str = "auto",
     ) -> Tuple[str, bool]:
         """Initialize model artifacts and runtime backends for generation.
 
@@ -76,6 +78,8 @@ class InitServiceOrchestratorMixin:
             resolved_device = self._resolve_initialize_device(device)
             self.device = resolved_device
             self.high_precision_vae = high_precision_vae
+            self.vae_device = resolve_vae_device(vae_device, resolved_device)
+            self.vae_device_explicit = vae_device not in (None, "", "auto")
             self.offload_to_cpu = offload_to_cpu
             self.offload_dit_to_cpu = offload_dit_to_cpu
 
@@ -165,7 +169,7 @@ class InitServiceOrchestratorMixin:
             )
             vae_path = self._load_vae_model(
                 checkpoint_dir=checkpoint_dir,
-                device=resolved_device,
+                device=self.vae_device,
                 compile_model=normalized_compile,
                 vae_variant=resolved_vae_variant,
             )
@@ -209,9 +213,11 @@ class InitServiceOrchestratorMixin:
                 "prefer_source": prefer_source,
                 "vae_checkpoint": resolved_vae_variant,
                 "high_precision_vae": high_precision_vae,
+                "vae_device": vae_device,
             }
 
-            if high_precision_vae and resolved_device.split(":")[0] == "cuda":
+            status_msg += f"\nVAE device: {self.vae_device}"
+            if high_precision_vae and self.vae_device.split(":")[0] == "cuda":
                 status_msg += "\nHigh Precision VAE (FP32) enabled"
             return status_msg, True
         except Exception as exc:

@@ -59,6 +59,7 @@ def init_service_wrapper(
     mlx_dit=True, current_mode=None, current_batch_size=None,
     vae_checkpoint=None,
     high_precision_vae=False,
+    vae_device="auto",
 ):
     """Wrapper for service initialization.
 
@@ -132,6 +133,7 @@ def init_service_wrapper(
         quantization=quant_value, use_mlx_dit=mlx_dit,
         vae_checkpoint=vae_checkpoint,
         high_precision_vae=high_precision_vae,
+        vae_device=vae_device,
     )
 
     if init_llm:

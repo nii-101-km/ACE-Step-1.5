@@ -473,6 +473,7 @@ class InitServiceMixinTests(unittest.TestCase):
             "prefer_source",
             "vae_checkpoint",
             "high_precision_vae",
+            "vae_device",
         }
         self.assertEqual(set(host.last_init_params.keys()), expected_keys)
         self.assertEqual(host.last_init_params["config_path"], "acestep-v15-turbo")

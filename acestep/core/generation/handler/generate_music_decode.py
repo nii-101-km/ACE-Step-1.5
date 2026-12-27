@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional, Tuple
 import torch
 from loguru import logger
 
+from acestep.component_devices import cuda_device_index
 from acestep.gpu_config import get_effective_free_vram_gb
 
 
@@ -129,7 +130,10 @@ class GenerateMusicDecodeMixin:
         with torch.inference_mode():
             with self._load_model_context("vae"):
                 pred_latents_cpu = pred_latents.detach().cpu()
-                pred_latents_for_decode = pred_latents.transpose(1, 2).contiguous().to(self.vae.dtype)
+                target = getattr(self, "vae_device", pred_latents.device)
+                pred_latents_for_decode = pred_latents.transpose(1, 2).contiguous().to(
+                    device=target, dtype=self.vae.dtype
+                )
                 del pred_latents
                 self._empty_cache()
 
@@ -141,16 +145,16 @@ class GenerateMusicDecodeMixin:
                 using_mlx_vae = self.use_mlx_vae and self.mlx_vae is not None
                 vae_cpu = False
                 vae_device = None
-                if not using_mlx_vae:
+                if not using_mlx_vae and getattr(self, "vae_device", None) != "cpu":
                     vae_cpu = os.environ.get("ACESTEP_VAE_ON_CPU", "0").lower() in ("1", "true", "yes")
                     if not vae_cpu:
-                        if self.device == "mps":
+                        if str(target) == "mps":
                             logger.info(
                                 "[generate_music] MPS device: skipping VRAM check "
                                 "(unified memory), keeping VAE on MPS"
                             )
                         else:
-                            effective_free = get_effective_free_vram_gb()
+                            effective_free = get_effective_free_vram_gb(cuda_device_index(target) or 0)
                             logger.info(
                                 "[generate_music] Effective free VRAM before VAE decode: "
                                 f"{effective_free:.2f} GB"

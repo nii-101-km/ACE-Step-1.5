@@ -64,7 +64,9 @@ class InitServiceWrapperPathTests(unittest.TestCase):
             False,  # compile_model
             False,  # quantization
             high_precision_vae=True,
+            vae_device="cpu",
         )
+        self.assertEqual(dit_handler.initialize_service.call_args.kwargs["vae_device"], "cpu")
         self.assertTrue(dit_handler.initialize_service.call_args.kwargs["high_precision_vae"])
 
         # The first positional arg to initialize_service must be the project root,

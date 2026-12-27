@@ -43,6 +43,8 @@
     "device_label": "Device",
     "device_info": "Which hardware to run on. 'auto' picks the best available (recommended). 'cuda' = NVIDIA GPU, 'mps' = Apple Silicon, 'xpu' = Intel GPU, 'cpu' = very slow, last resort.",
     "vae_label": "VAE",
+    "vae_device_label": "VAE Device",
+    "vae_device_info": "Auto uses the main model device. Select a GPU or CPU for audio encoding and decoding, then click Initialize Service.",
     "high_precision_vae_label": "High Precision VAE (FP32)",
     "high_precision_vae_info": "Use FP32 for VAE encoding and decoding on CUDA to reduce hiss in quiet passages. Uses more VRAM. Click Initialize Service to apply.",
     "vae_info": "Which VAE to load. 'official' is the bundled Oobleck VAE that ships with the main model. Community fine-tunes (e.g. 'scragvae') are auto-downloaded into <checkpoints>/<name>/ on first use. Override with the ACESTEP_VAE_CHECKPOINT env var.",

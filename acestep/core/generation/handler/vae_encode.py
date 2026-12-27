@@ -44,7 +44,11 @@ class VaeEncodeMixin:
 
         # ---- PyTorch path (CUDA / MPS / CPU) ----
         if chunk_size is None:
-            gpu_memory = get_gpu_memory_gb()
+            target = str(getattr(self, "vae_device", self.device))
+            if target.startswith("cuda:") and getattr(self, "vae_device_explicit", False):
+                gpu_memory = torch.cuda.get_device_properties(target).total_memory / 2**30
+            else:
+                gpu_memory = get_gpu_memory_gb()
             if gpu_memory <= 0 and self.device == "mps":
                 mem_gb = self._get_effective_mps_memory_gb()
                 if mem_gb is not None:
@@ -60,7 +64,7 @@ class VaeEncodeMixin:
         batch_size, _channels, samples = audio.shape
 
         if samples <= chunk_size:
-            vae_input = audio.to(self.device).to(self.vae.dtype)
+            vae_input = audio.to(getattr(self, "vae_device", self.device), dtype=self.vae.dtype)
             with torch.inference_mode():
                 latents = self.vae.encode(vae_input).latent_dist.sample()
             if input_was_2d:
